@@ -27,6 +27,7 @@ def main():
     parser = argparse.ArgumentParser(description="Chatbot")
     parser.add_argument("user_prompt", type=str, help="User prompt")
     parser.add_argument("--verbose", action="store_true", help="Enable verbose output")
+    parser.add_argument("--max-iterations", type=int, help="Maximum number of agentic loop iterations")
     args = parser.parse_args()
 
     load_dotenv()
@@ -52,34 +53,40 @@ def main():
             "content": args.user_prompt,
         }
     ]
-    response = client.chat.completions.create(
-        # model="gemini-3.1-flash-lite",
-        model="openrouter/free",
-        # model="nvidia/nemotron-3-ultra-550b-a55b:free",
-        messages=messages,
-        tools=available_functions,
-        # temperature=0.0,
-    )
-    if response.usage is None:
-        raise RuntimeError("No usage information returned, request has probably failed.")
-    prompt_tokens = response.usage.prompt_tokens
-    completion_tokens = response.usage.completion_tokens
-    if args.verbose:
-        print("User prompt:", messages[0]["content"])
-        print("Prompt tokens:", prompt_tokens)
-        print("Response tokens:", completion_tokens)
+    for _ in range(args.max_iterations or 20):
+        response = client.chat.completions.create(
+            # model="gemini-3.1-flash-lite",
+            model="openrouter/free",
+            # model="nvidia/nemotron-3-ultra-550b-a55b:free",
+            messages=messages,
+            tools=available_functions,
+            # temperature=0.0,
+        )
+        if response.usage is None:
+            raise RuntimeError("No usage information returned, request has probably failed.")
+        prompt_tokens = response.usage.prompt_tokens
+        completion_tokens = response.usage.completion_tokens
+        if args.verbose:
+            print("User prompt:", messages[0]["content"])
+            print("Prompt tokens:", prompt_tokens)
+            print("Response tokens:", completion_tokens)
 
-    message = response.choices[0].message
-    if message.tool_calls:
-        for tool_call in message.tool_calls:
-            result_message = call_function(tool_call, verbose=args.verbose)
-            if args.verbose:
-                print(f"-> {result_message['content']}")
+        message = response.choices[0].message
+        messages.append(message)
+        if message.tool_calls:
+            for tool_call in message.tool_calls:
+                result_message = call_function(tool_call, verbose=args.verbose)
+                messages.append(result_message)
+                if args.verbose:
+                    print(f"-> {result_message['content']}")
+        else:
+            print("Response:\n", response.choices[0].message.content)
+            break
     else:
-        print("Response:\n", response.choices[0].message.content)
+        exit(1)
 
 
 if __name__ == "__main__":
     if len(sys.argv) == 1:
-        sys.argv.append("What files are in the root?")
+        sys.argv.extend(["Explain how the calculator renders the result to the console.", "--verbose"])
     main()
