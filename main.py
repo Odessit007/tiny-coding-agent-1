@@ -1,8 +1,26 @@
 import argparse
+import json
 import os
+import sys
 
 from dotenv import load_dotenv
 from openai import OpenAI
+
+from functions import available_functions, call_function
+
+
+system_prompt = """
+You are a helpful AI coding agent.
+
+When a user asks a question or makes a request, make a function call plan. You can perform the following operations:
+
+- List files and directories
+- Read file contents
+- Execute Python files with optional arguments
+- Write or overwrite files
+
+All paths you provide should be relative to the working directory. You do not need to specify the working directory in your function calls as it is automatically injected for security reasons.
+"""
 
 
 def main():
@@ -20,16 +38,27 @@ def main():
         base_url="https://openrouter.ai/api/v1",
         api_key=api_key,
     )
+    # client = OpenAI(
+    #     base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+    #     api_key=os.environ["GEMINI_API_KEY"],
+    # )
     messages = [
+        {
+            "role": "system",
+            "content": system_prompt,
+        },
         {
             "role": "user",
             "content": args.user_prompt,
         }
     ]
     response = client.chat.completions.create(
+        # model="gemini-3.1-flash-lite",
         model="openrouter/free",
         # model="nvidia/nemotron-3-ultra-550b-a55b:free",
         messages=messages,
+        tools=available_functions,
+        # temperature=0.0,
     )
     if response.usage is None:
         raise RuntimeError("No usage information returned, request has probably failed.")
@@ -39,8 +68,18 @@ def main():
         print("User prompt:", messages[0]["content"])
         print("Prompt tokens:", prompt_tokens)
         print("Response tokens:", completion_tokens)
-    print("Response:\n", response.choices[0].message.content)
+
+    message = response.choices[0].message
+    if message.tool_calls:
+        for tool_call in message.tool_calls:
+            result_message = call_function(tool_call, verbose=args.verbose)
+            if args.verbose:
+                print(f"-> {result_message['content']}")
+    else:
+        print("Response:\n", response.choices[0].message.content)
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 1:
+        sys.argv.append("What files are in the root?")
     main()
